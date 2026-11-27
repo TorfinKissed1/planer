@@ -1,0 +1,16 @@
+{
+  "name": "white-dev-planer",
+  "version": "1.0.0",
+  "description": "Локальный планер фрилансера: проекты, доработки, оплаты, отклики и отчёт по месяцам",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
