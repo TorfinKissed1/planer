@@ -4,3 +4,4 @@ node_modules/
 planner.zip
 instr.pdf
 .claude/
+.playwright-mcp/
