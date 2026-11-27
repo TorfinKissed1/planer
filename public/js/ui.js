@@ -12,11 +12,45 @@ export function formatDate(iso) {
   return `${d}.${m}.${y}`;
 }
 
-// Пустое и мусорное поле суммы считаем нулём, сверху режем тем же потолком, что и сервер.
-export function toMoney(value) {
-  const n = Number.parseFloat(String(value).replace(',', '.'));
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.min(1e9, Math.round(n * 100) / 100);
+/**
+ * Сумма из поля ввода: пустое поле это ноль, мусор это null.
+ * Пробелы убираем целиком: «15 000», скопированное из таблицы, приходит с неразрывным пробелом.
+ */
+export function parseMoney(value) {
+  const text = String(value).replace(/\s/g, '').replace(',', '.');
+  if (!text) return 0;
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > 1e9) return null;
+  return Math.round(n * 100) / 100;
+}
+
+// Браузер пускает в поле даты год из пяти-шести цифр, а сервер ждёт ровно ГГГГ-ММ-ДД.
+export const isIsoDate = (value) => /^(20\d\d|2100)-\d{2}-\d{2}$/.test(value);
+
+export const DATE_LIMITS = 'min="2000-01-01" max="2100-12-31"';
+
+/**
+ * Переносит значение ячейки таблицы в запись. Сумма с мусором подсвечивается и не сохраняется,
+ * а при уходе из поля (final) возвращается к сохранённому значению; кривая дата откатывается сразу.
+ * Возвращает true, если запись изменилась.
+ */
+export function applyInput(input, target, field, final) {
+  if (input.classList.contains('cell--money')) {
+    const value = parseMoney(input.value);
+    input.classList.toggle('cell--error', value === null && !final);
+    if (value === null) {
+      if (final) input.value = target[field] || '';
+      return false;
+    }
+    target[field] = value;
+    return true;
+  }
+  if (input.type === 'date' && !isIsoDate(input.value)) {
+    input.value = target[field];
+    return false;
+  }
+  target[field] = input.value;
+  return true;
 }
 
 export function plural(n, [one, few, many]) {

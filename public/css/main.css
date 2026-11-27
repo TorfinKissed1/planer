@@ -378,6 +378,13 @@ input[type="date"] {
   border-color: var(--color-primary);
 }
 
+.cell--error,
+.cell--error:focus,
+.field--error,
+.field--error:focus {
+  border-color: var(--color-danger);
+}
+
 .cell--name {
   font-weight: 700;
 }
@@ -1048,8 +1055,8 @@ input[type="date"] {
     background: var(--color-primary-soft);
   }
 
-  .cell:hover:not(:focus),
-  .field:hover:not(:focus) {
+  .cell:hover:not(:focus, .cell--error),
+  .field:hover:not(:focus, .field--error) {
     border-color: var(--color-border-strong);
   }
 

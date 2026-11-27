@@ -1,7 +1,9 @@
 // Отклики на биржах: сколько стоил каждый и чем закончился.
 import { store, save, uid } from '../store.js';
 import { RESULTS, monthReport, monthsWithData, monthLabel, monthOf, todayIso } from '../model.js';
-import { esc, money, toMoney, options, sourceOptions, percent } from '../ui.js';
+import {
+  esc, money, parseMoney, applyInput, isIsoDate, DATE_LIMITS, options, sourceOptions, percent, toast,
+} from '../ui.js';
 
 const view = { month: monthOf(todayIso()), date: todayIso(), source: '' };
 let root;
@@ -17,7 +19,7 @@ export function render(target) {
     <section class="summary" data-summary></section>
     <nav class="months" data-months></nav>
     <form class="quick-add" data-form="response">
-      <input class="field quick-add__date" type="date" name="date" value="${view.date}" required>
+      <input class="field quick-add__date" type="date" name="date" value="${view.date}" ${DATE_LIMITS} required>
       <select class="field field--select quick-add__source" name="source">${sourceOptions(sources, view.source)}</select>
       <input class="field quick-add__title" name="title" maxlength="300" placeholder="На какой заказ откликнулся" required>
       <input class="field quick-add__cost" name="cost" inputmode="decimal" placeholder="Стоимость, ₽">
@@ -71,7 +73,7 @@ function rowHtml(r) {
   const results = RESULTS.map((x) => ({ value: x.id, label: x.label }));
   return `
     <tr data-id="${r.id}">
-      <td><input class="cell cell--date" type="date" value="${r.date}" data-field="date" required></td>
+      <td><input class="cell cell--date" type="date" value="${r.date}" ${DATE_LIMITS} data-field="date" required></td>
       <td><select class="cell cell--select" data-field="source">${sourceOptions(store.data.sources, r.source)}</select></td>
       <td><input class="cell" type="text" value="${esc(r.title)}" maxlength="300" placeholder="Заказ" data-field="title"></td>
       <td><input class="cell cell--money" type="text" inputmode="decimal" value="${r.cost || ''}" placeholder="0" data-field="cost"></td>
@@ -109,13 +111,21 @@ function refresh() {
 const findResponse = (id) => store.data.responses.find((r) => r.id === id);
 
 function addResponse(form) {
+  const cost = parseMoney(form.elements.cost.value);
+  if (cost === null) {
+    form.elements.cost.classList.add('field--error');
+    form.elements.cost.focus();
+    toast('Укажите стоимость отклика цифрами', 'error');
+    return;
+  }
   const fields = new FormData(form);
   const response = {
     id: uid(),
-    date: fields.get('date') || todayIso(),
-    source: fields.get('source'),
+    date: isIsoDate(fields.get('date')) ? fields.get('date') : todayIso(),
+    // Если в настройках удалили все источники, списка нет и FormData вернёт null.
+    source: fields.get('source') ?? '',
     title: fields.get('title').trim(),
-    cost: toMoney(fields.get('cost')),
+    cost,
     result: 'wait',
     projectId: null,
   };
@@ -140,19 +150,17 @@ function toProject(r) {
   location.hash = `#/projects?open=${project.id}`;
 }
 
-function updateField(input) {
+function updateField(input, final = false) {
   const r = findResponse(input.closest('[data-id]').dataset.id);
   const field = input.dataset.field;
-  if (field === 'cost') r.cost = toMoney(input.value);
-  else if (field === 'date') {
-    if (!input.value) return void (input.value = r.date);
-    r.date = input.value;
-  } else r[field] = input.value;
+  if (!applyInput(input, r, field, final)) return;
+  save();
+  // Дата могла увести отклик в другой месяц: перерисовываем список месяца.
+  if (field === 'date') return renderMonth();
   if (field === 'result') {
     input.className = `status status--${r.result}`;
     input.closest('tr').children[5].innerHTML = projectCell(r);
   }
-  save();
   refresh();
 }
 
@@ -177,11 +185,14 @@ function bind() {
   });
   root.addEventListener('input', (event) => {
     const t = event.target;
-    if (active() && t.dataset.field && t.type === 'text') updateField(t);
+    if (!active()) return;
+    t.classList.remove('field--error');
+    if (t.dataset.field && t.type === 'text') updateField(t);
   });
   root.addEventListener('change', (event) => {
     const t = event.target;
-    if (active() && t.dataset.field && (t.type === 'date' || t.tagName === 'SELECT')) updateField(t);
+    const settled = t.type === 'date' || t.tagName === 'SELECT' || t.classList.contains('cell--money');
+    if (active() && t.dataset.field && settled) updateField(t, true);
   });
   root.addEventListener('submit', (event) => {
     if (!active()) return;

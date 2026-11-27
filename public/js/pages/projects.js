@@ -4,7 +4,9 @@ import {
   STATUSES, projectTotal, extrasTotal, paidTotal, projectDebt,
   monthReport, monthsWithData, monthLabel, monthOf, todayIso, debtors,
 } from '../model.js';
-import { esc, money, number, toMoney, options, sourceOptions, plural } from '../ui.js';
+import {
+  esc, money, number, parseMoney, applyInput, DATE_LIMITS, options, sourceOptions, plural, toast,
+} from '../ui.js';
 
 const COLUMNS = 12;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,6 +24,8 @@ export function render(target, params = {}) {
   if (params.open) {
     view.open.add(params.open);
     Object.assign(view, { search: '', status: 'all', month: 'all' });
+    // Убираем параметр из адреса, иначе каждая перерисовка снова сбросит фильтры.
+    history.replaceState(null, '', '#/projects');
   }
   const months = monthsWithData(store.data);
   const statusItems = [
@@ -96,7 +100,7 @@ function rowHtml(p) {
     <tr class="projects__row${open ? ' projects__row--open' : ''}" data-id="${p.id}">
       <td><button class="toggle${open ? ' toggle--open' : ''}" type="button" data-action="toggle"
         aria-label="Доработки и оплаты" aria-expanded="${open}"></button></td>
-      <td><input class="cell cell--date" type="date" value="${p.date}" data-field="date" required></td>
+      <td><input class="cell cell--date" type="date" value="${p.date}" ${DATE_LIMITS} data-field="date" required></td>
       <td><input class="cell cell--name" type="text" value="${esc(p.name)}" maxlength="200"
         placeholder="Название проекта" data-field="name"></td>
       <td><select class="cell cell--select" data-field="source">${sourceOptions(store.data.sources, p.source)}</select></td>
@@ -119,7 +123,7 @@ function lineInputs(kind, item) {
   const sumField = isExtra ? 'price' : 'amount';
   return `
     <div class="line" data-${kind}="${item.id}">
-      <input class="cell cell--date" type="date" value="${item.date}" data-${kind}-field="date" required>
+      <input class="cell cell--date" type="date" value="${item.date}" ${DATE_LIMITS} data-${kind}-field="date" required>
       <input class="cell line__text" type="text" value="${esc(item[textField])}" maxlength="300"
         placeholder="${isExtra ? 'Что сделал' : 'Комментарий'}" data-${kind}-field="${textField}">
       <input class="cell cell--money line__sum" type="text" inputmode="decimal" value="${item[sumField] || ''}"
@@ -175,8 +179,10 @@ function breakdownHtml(p) {
 
 /** Пересчёт сумм без перерисовки полей: курсор остаётся там, где человек печатает. */
 function refresh() {
-  const list = visibleProjects();
-  for (const row of root.querySelectorAll('.projects__row')) {
+  const rows = [...root.querySelectorAll('.projects__row')];
+  // Подвал считает строки, которые сейчас на экране, даже если правка вывела строку из фильтра.
+  const shown = rows.map((row) => findProject(row.dataset.id));
+  for (const row of rows) {
     const p = findProject(row.dataset.id);
     const extras = extrasTotal(p);
     row.querySelector('[data-cell="extras"]').textContent = extras ? `+ ${number(extras)}` : `+ доработка`;
@@ -190,15 +196,17 @@ function refresh() {
   for (const box of root.querySelectorAll('[data-breakdown]')) {
     box.innerHTML = breakdownHtml(findProject(box.closest('[data-details]').dataset.details));
   }
-  const total = (fn) => list.reduce((acc, p) => acc + fn(p), 0);
+  // Отказы не входят в сумму цен: этих денег не будет, а полученное по ним считается.
+  const live = shown.filter((p) => p.status !== 'declined');
+  const total = (fn, list = live) => list.reduce((acc, p) => acc + fn(p), 0);
   root.querySelector('[data-foot]').innerHTML = `
     <tr>
-      <td colspan="4" class="table__foot-label">Итого · ${list.length}</td>
+      <td colspan="4" class="table__foot-label">Итого · ${shown.length}</td>
       <td class="table__num">${number(total((p) => p.price))}</td>
       <td class="table__num">${number(total(extrasTotal))}</td>
       <td class="table__num table__num--strong">${money(total(projectTotal))}</td>
       <td></td>
-      <td class="table__num table__num--strong">${money(total(paidTotal))}</td>
+      <td class="table__num table__num--strong">${money(total(paidTotal, shown))}</td>
       <td class="table__num table__num--debt">${money(total(projectDebt))}</td>
       <td colspan="2"></td>
     </tr>`;
@@ -215,7 +223,7 @@ function renderSummary() {
     [`Получено · ${name}`, money(r.received), `чистыми ${money(r.net)} после откликов`],
     ['Ждём от клиентов', money(owedSum), `${owed.length} ${plural(owed.length, ['проект', 'проекта', 'проектов'])} с долгом`],
     [`Отклики · ${name}`, money(r.spent), `${r.responses} ${plural(r.responses, ['отклик', 'отклика', 'откликов'])}, взял ${r.won}`],
-    [`Новые проекты · ${name}`, String(r.projects), `на ${money(r.sold)}`],
+    [`Новые проекты · ${name}`, String(r.projects), `продано на ${money(r.sold)} с доработками`],
   ];
   root.querySelector('[data-summary]').innerHTML = cards
     .map(([label, value, note]) => `
@@ -270,42 +278,41 @@ function toggle(p) {
 }
 
 function addLine(p, kind, form) {
+  const sumInput = form.elements.sum;
+  const sum = parseMoney(sumInput.value);
+  if (!sumInput.value.trim() || sum === null || (kind === 'payment' && sum === 0)) {
+    sumInput.classList.add('field--error');
+    sumInput.focus();
+    toast(kind === 'extra' ? 'Укажите цену доработки цифрами' : 'Укажите сумму оплаты цифрами', 'error');
+    return;
+  }
   const fields = new FormData(form);
-  const sum = toMoney(fields.get('sum'));
   const item = kind === 'extra'
     ? { id: uid(), title: fields.get('title').trim(), price: sum, date: todayIso() }
     : { id: uid(), amount: sum, date: todayIso(), note: fields.get('note').trim() };
-  if (kind === 'payment' && !sum) return;
   (kind === 'extra' ? p.extras : p.payments).push(item);
   save();
   renderRows();
-  root.querySelector(`[data-details="${p.id}"] [data-form="${kind}"] input`).focus();
+  // Оплата могла вывести проект из фильтра «С долгом», тогда формы на экране уже нет.
+  root.querySelector(`[data-details="${p.id}"] [data-form="${kind}"] input`)?.focus();
 }
 
-function updateField(input) {
+function updateField(input, final = false) {
   const p = findProject(input.closest('[data-id]').dataset.id);
   const field = input.dataset.field;
-  if (field === 'price') p.price = toMoney(input.value);
-  else if (field === 'date') {
-    if (!input.value) return void (input.value = p.date);
-    p.date = input.value;
-  } else p[field] = input.value;
-  if (field === 'status') input.className = `status status--${p.status}`;
+  if (!applyInput(input, p, field, final)) return;
   save();
-  refresh();
+  // Статус, дата и источник участвуют в фильтрах: перерисовываем, чтобы список совпадал с фильтром.
+  if (['status', 'date', 'source'].includes(field)) renderRows();
+  else refresh();
 }
 
-function updateLine(input) {
+function updateLine(input, final = false) {
   const line = input.closest('.line');
   const kind = line.dataset.extra ? 'extra' : 'payment';
   const p = findProject(input.closest('[data-details]').dataset.details);
   const item = (kind === 'extra' ? p.extras : p.payments).find((x) => x.id === line.dataset[kind]);
-  const field = input.dataset[`${kind}Field`];
-  if (field === 'price' || field === 'amount') item[field] = toMoney(input.value);
-  else if (field === 'date') {
-    if (!input.value) return void (input.value = item.date);
-    item.date = input.value;
-  } else item[field] = input.value;
+  if (!applyInput(input, item, input.dataset[`${kind}Field`], final)) return;
   save();
   refresh();
 }
@@ -343,20 +350,23 @@ function bind() {
   root.addEventListener('input', (event) => {
     const t = event.target;
     if (!isProjects() || t.tagName === 'SELECT') return;
+    t.classList.remove('field--error');
     if (t.dataset.filter === 'search') {
       view.search = t.value;
       renderRows();
     } else if (t.dataset.field && t.type !== 'date') updateField(t);
     else if ((t.dataset.extraField || t.dataset.paymentField) && t.type !== 'date') updateLine(t);
   });
+  // На change приходят даты и списки, а у сумм это уход из поля: мусор откатывается к сохранённому.
   root.addEventListener('change', (event) => {
     if (!isProjects()) return;
     const t = event.target;
+    const settled = t.type === 'date' || t.tagName === 'SELECT' || t.classList.contains('cell--money');
     if (t.dataset.filter === 'status' || t.dataset.filter === 'month') {
       view[t.dataset.filter] = t.value;
       renderRows();
-    } else if (t.dataset.field && (t.type === 'date' || t.tagName === 'SELECT')) updateField(t);
-    else if ((t.dataset.extraField || t.dataset.paymentField) && t.type === 'date') updateLine(t);
+    } else if (t.dataset.field && settled) updateField(t, true);
+    else if ((t.dataset.extraField || t.dataset.paymentField) && settled) updateLine(t, true);
   });
   root.addEventListener('submit', (event) => {
     if (!isProjects()) return;
