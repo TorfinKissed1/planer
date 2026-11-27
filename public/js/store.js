@@ -2,6 +2,7 @@
 import { toast } from './ui.js';
 
 const SAVE_DELAY = 400;
+const RETRY_DELAY = 5000;
 
 let rev = 0;
 let timer = null;
@@ -34,7 +35,19 @@ async function reloadFromServer() {
   reloadListeners.forEach((fn) => fn());
 }
 
+const put = (body) => fetch('/api/data', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+// Сервер перезапускают ярлыком, связь пропадает: правка не должна остаться только в памяти страницы.
+function retryLater() {
+  if (!timer) timer = setTimeout(flush, RETRY_DELAY);
+}
+
 async function flush() {
+  timer = null;
   if (saving) {
     again = true;
     return;
@@ -42,12 +55,10 @@ async function flush() {
   saving = true;
   setStatus('saving', 'Сохраняю…');
   try {
-    const res = await fetch('/api/data', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rev, data: store.data }),
-    });
+    const res = await put({ rev, data: store.data });
     if (res.status === 409) {
+      clearTimeout(timer);
+      timer = null;
       dirty = false;
       again = false;
       toast('Данные поменялись в другой вкладке, показываю свежие', 'error');
@@ -58,15 +69,18 @@ async function flush() {
     if (!res.ok) {
       setStatus('error', 'Не сохранено');
       toast(`Не сохранено: ${body.error}`, 'error');
+      if (res.status >= 500) retryLater();
       return;
     }
     rev = body.rev;
-    if (!again) {
+    // Пока шёл запрос, могли прийти новые правки: они ждут своего таймера, и до них статус не «Сохранено».
+    if (!again && !timer) {
       dirty = false;
       setStatus('saved', 'Сохранено');
     }
   } catch {
-    setStatus('error', 'Нет связи с сервером');
+    setStatus('error', 'Нет связи с сервером, повторю');
+    retryLater();
   } finally {
     saving = false;
     if (again) {
@@ -84,15 +98,18 @@ export function save() {
   timer = setTimeout(flush, SAVE_DELAY);
 }
 
-/** Полная замена данных (импорт). Сервер проверит их так же, как обычное сохранение. */
+/**
+ * Полная замена данных (импорт). Ревизию берём свежую с сервера, чтобы импорт
+ * не упёрся в 409; сервер перед записью сам кладёт отдельную копию текущих данных.
+ */
 export async function replaceAll(data) {
-  const res = await fetch('/api/data', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rev, data }),
-  });
+  clearTimeout(timer);
+  timer = null;
+  const current = await (await fetch('/api/data')).json();
+  const res = await put({ rev: current.rev, data, reason: 'import' });
   const body = await res.json();
   if (!res.ok) throw new Error(body.error);
+  dirty = false;
   await reloadFromServer();
 }
 
@@ -102,14 +119,18 @@ window.addEventListener('beforeunload', (event) => {
   if (dirty) event.preventDefault();
 });
 
-// Вернулись на вкладку, а в другой что-то поменяли: подтягиваем свежее, пока своих несохранённых правок нет.
-document.addEventListener('visibilitychange', async () => {
+// Вернулись на вкладку или в окно, а в другом что-то поменяли: подтягиваем свежее,
+// пока своих несохранённых правок нет. Окно рядом с окном видимость не меняет, поэтому слушаем и focus.
+async function pullIfChanged() {
   if (document.visibilityState !== 'visible' || dirty || saving) return;
   try {
     const res = await fetch('/api/data');
     const body = await res.json();
-    if (body.rev !== rev && !dirty) await reloadFromServer();
+    if (body.rev !== rev && !dirty && !saving) await reloadFromServer();
   } catch {
     setStatus('error', 'Нет связи с сервером');
   }
-});
+}
+
+document.addEventListener('visibilitychange', pullIfChanged);
+window.addEventListener('focus', pullIfChanged);

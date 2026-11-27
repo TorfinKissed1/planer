@@ -28,12 +28,26 @@ function loadData(file) {
   return { rev, ...normalize(raw) };
 }
 
-// Одна копия в день, до первой записи этого дня: если сохранение испортит данные, вчерашние целы.
-function backupOnce(file) {
+// Местное время, а не UTC: иначе ночные сохранения попадают в копию прошлого дня.
+function localStamp() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    day: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    time: `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`,
+  };
+}
+
+/**
+ * Обычное сохранение кладёт одну копию в день, до первой записи дня: испорченное
+ * сегодня не тронет вчерашнее. Импорт заменяет всё разом, поэтому перед ним копия всегда своя.
+ */
+function backup(file, { beforeImport = false } = {}) {
   if (!fs.existsSync(file)) return;
   const dir = path.join(path.dirname(file), 'backups');
-  const day = new Date().toISOString().slice(0, 10);
-  const target = path.join(dir, `${path.basename(file, '.json')}-${day}.json`);
+  const { day, time } = localStamp();
+  const suffix = beforeImport ? `${day}-import-${time}` : day;
+  const target = path.join(dir, `${path.basename(file, '.json')}-${suffix}.json`);
   if (fs.existsSync(target)) return;
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(file, target);
@@ -41,12 +55,18 @@ function backupOnce(file) {
   old.forEach((f) => fs.unlinkSync(path.join(dir, f)));
 }
 
-// Пишем во временный файл и переименовываем: при сбое посреди записи старый файл остаётся целым.
-function saveData(file, data) {
+// Пишем во временный файл, сбрасываем на диск и переименовываем: при сбое посреди записи старый файл цел.
+function saveData(file, data, { beforeImport = false } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  backupOnce(file);
+  backup(file, { beforeImport });
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  const fd = fs.openSync(tmp, 'w');
+  try {
+    fs.writeSync(fd, JSON.stringify(data, null, 2));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(tmp, file);
 }
 
@@ -55,20 +75,19 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
+// Лишнее сверх лимита дочитываем впустую, а не рвём соединение: иначе браузер не увидит ответ 413.
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
-        reject(Object.assign(new Error('too large'), { status: 413 }));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
+      if (size <= MAX_BODY) chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => {
+      if (size > MAX_BODY) reject(Object.assign(new Error('too large'), { status: 413 }));
+      else resolve(Buffer.concat(chunks).toString('utf8'));
+    });
     req.on('error', reject);
   });
 }
@@ -107,7 +126,7 @@ export function createPlannerServer({ dataFile, port }) {
       throw err;
     }
     const next = { rev: state.rev + 1, ...clean };
-    saveData(dataFile, next);
+    saveData(dataFile, next, { beforeImport: body.reason === 'import' });
     state = next;
     send(res, 200, { rev: state.rev });
   }

@@ -80,6 +80,7 @@ test('плохие данные отклоняются с путём до пол
     [(d) => { d.projects[0].date = '2026-02-30'; }, 'projects[0].date'],
     [(d) => { d.responses[0].cost = '500'; }, 'responses[0].cost'],
     [(d) => { d.projects[0].extras[0].id = '../x'; }, 'projects[0].extras[0].id'],
+    [(d) => { d.projects.push({ ...d.projects[0] }); }, 'projects[1].id'],
   ];
   for (const [spoil, field] of cases) {
     const data = goodData();
@@ -109,12 +110,38 @@ test('чужой Host и не-JSON отклоняются', async () => {
   assert.equal(form.status, 415);
 });
 
-test('при сохранении появляется дневная резервная копия', async () => {
-  const res = await put({ rev: 1, data: goodData() });
-  assert.equal(res.status, 200);
-  const backups = fs.readdirSync(path.join(dir, 'backups'));
+const readBackup = (name) => JSON.parse(fs.readFileSync(path.join(dir, 'backups', name), 'utf8'));
+
+test('дневная копия хранит данные до записи, импорт кладёт свою копию', async () => {
+  const second = goodData();
+  second.projects[0].name = 'вторая версия';
+  assert.equal((await put({ rev: 1, data: second })).status, 200);
+  let backups = fs.readdirSync(path.join(dir, 'backups'));
   assert.equal(backups.length, 1);
   assert.match(backups[0], /^planner-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.equal(readBackup(backups[0]).projects[0].name, 'кофе', 'в копии то, что было до записи');
+
+  const third = goodData();
+  third.projects[0].name = 'обычная правка';
+  assert.equal((await put({ rev: 2, data: third })).status, 200);
+  assert.equal(fs.readdirSync(path.join(dir, 'backups')).length, 1, 'вторая запись дня копию не плодит');
+
+  const imported = goodData();
+  imported.projects[0].name = 'из файла';
+  assert.equal((await put({ rev: 3, data: imported, reason: 'import' })).status, 200);
+  backups = fs.readdirSync(path.join(dir, 'backups'));
+  const importCopy = backups.find((f) => f.includes('-import-'));
+  assert.ok(importCopy, 'перед импортом своя копия, даже если дневная уже есть');
+  assert.equal(readBackup(importCopy).projects[0].name, 'обычная правка');
+});
+
+test('слишком большой запрос получает 413, а не обрыв', async () => {
+  const res = await fetch(`${base}/api/data`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: `{"pad":"${'x'.repeat(6 * 1024 * 1024)}"}`,
+  });
+  assert.equal(res.status, 413);
 });
 
 test('статика отдаётся, выход за папку public нет', async () => {
