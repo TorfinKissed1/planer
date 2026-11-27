@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 npm run demo
 ```
 
-Демо открывается на http://127.0.0.1:4322 и пишет в `data/demo.json`.
+Демо открывается на http://127.0.0.1:4748 и пишет в `data/demo.json`.
 
 ## Тесты
 

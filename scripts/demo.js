@@ -1,4 +1,4 @@
-// Заполняет data/demo.json выдуманными проектами за полгода и запускает на нём планер (порт 4322).
+// Заполняет data/demo.json выдуманными проектами за полгода и запускает на нём планер (порт 4748).
 // Рабочие данные в data/planner.json не трогает.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { DEFAULT_SOURCES } from '../public/js/model.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FILE = path.join(ROOT, 'data', 'demo.json');
-const PORT = Number(process.env.PORT) || 4322;
+const PORT = Number(process.env.PORT) || 4748;
 
 // Своё зерно: при каждом запуске одни и те же данные, скриншоты совпадают.
 let seed = 7;
