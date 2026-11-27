@@ -15,8 +15,9 @@ let bound = false;
 export function render(target) {
   root = target;
   root.dataset.page = 'stats';
-  const months = monthsWithData(store.data);
-  if (!months.includes(view.month)) view.month = months[0];
+  let months = monthsWithData(store.data);
+  // Месяц без записей тоже можно открыть, например кликом по пустому столбику графика.
+  if (!months.includes(view.month)) months = [...months, view.month].sort().reverse();
   const r = monthReport(store.data, view.month);
   const current = view.month === monthOf(todayIso());
 
@@ -76,7 +77,7 @@ function kpis(r) {
     kpi('Потрачено на отклики', money(r.spent), `${r.responses} ${plural(r.responses, ['отклик', 'отклика', 'откликов'])}`),
     kpi('Чистыми', money(r.net), 'получено минус отклики'),
     kpi('Новых заказчиков', String(r.newClients), `и ${r.repeatClients} ${plural(r.repeatClients, ['повторный', 'повторных', 'повторных'])}`),
-    kpi('Продано', money(r.sold), `${r.projects} ${plural(r.projects, ['проект', 'проекта', 'проектов'])} с доработками`),
+    kpi('Продано', money(r.sold), `${r.projects} ${plural(r.projects, ['новый проект', 'новых проекта', 'новых проектов'])} и доработки месяца`),
     kpi('Доработки', money(r.extrasSold), 'добавлено к проектам за месяц'),
     kpi('Средний чек', r.avgCheck ? money(r.avgCheck) : '–', r.declined ? `отказов: ${r.declined}` : ''),
     kpi('Конверсия откликов', percent(r.conversion), r.costPerClient === null ? 'взятых заказов нет' : `клиент обошёлся в ${money(r.costPerClient)}`),
@@ -87,7 +88,7 @@ function sourcesTable(r) {
   if (!r.bySource.length) return '<p class="panel__empty">За месяц пусто</p>';
   const rows = r.bySource.map((s) => `
     <tr>
-      <td>${esc(s.source)}</td>
+      <td class="table__name">${esc(s.source)}</td>
       <td class="table__num">${s.projects}</td>
       <td class="table__num">${number(s.sold)}</td>
       <td class="table__num">${number(s.received)}</td>
@@ -109,7 +110,7 @@ function monthProjectsTable() {
   if (!list.length) return '<p class="panel__empty">Новых проектов не было</p>';
   const rows = list.map((p) => `
     <tr>
-      <td><a class="project-link" href="#/projects?open=${p.id}">${esc(p.name || 'без названия')}</a></td>
+      <td class="table__name"><a class="project-link" href="#/projects?open=${p.id}">${esc(p.name || 'без названия')}</a></td>
       <td>${esc(statusLabel(p.status))}</td>
       <td class="table__num">${number(projectTotal(p))}</td>
       <td class="table__num">${number(paidTotal(p))}</td>
@@ -128,7 +129,7 @@ function debtorsTable() {
   if (!list.length) return '<p class="panel__empty">Никто не должен</p>';
   const rows = list.map(({ project: p, debt }) => `
     <tr>
-      <td><a class="project-link" href="#/projects?open=${p.id}">${esc(p.name || 'без названия')}</a></td>
+      <td class="table__name"><a class="project-link" href="#/projects?open=${p.id}">${esc(p.name || 'без названия')}</a></td>
       <td>${esc(p.source)}</td>
       <td>${esc(statusLabel(p.status))}</td>
       <td class="table__num">${number(projectTotal(p))}</td>
@@ -236,7 +237,7 @@ function reportMarkdown() {
     `- Потрачено на отклики: ${money(r.spent)} (${r.responses} шт.)`,
     `- Чистыми: ${money(r.net)}`,
     `- Новых заказчиков: ${r.newClients}, повторных: ${r.repeatClients}, отказов: ${r.declined}`,
-    `- Продано: ${money(r.sold)}, из них доработки за месяц: ${money(r.extrasSold)}`,
+    `- Продано: ${money(r.sold)} (новые проекты ${money(r.sold - r.extrasSold)}, доработки ${money(r.extrasSold)})`,
     `- Средний чек: ${money(r.avgCheck)}`,
     `- Конверсия откликов: ${percent(r.conversion)}, цена клиента: ${r.costPerClient === null ? 'нет' : money(r.costPerClient)}`,
     '',

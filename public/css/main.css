@@ -612,6 +612,10 @@ input[type="date"] {
   padding: 10px 8px;
 }
 
+.table .table__name {
+  max-width: 340px;
+}
+
 .table--compact th:first-child,
 .table--compact td:first-child {
   padding-left: 0;
@@ -988,6 +992,11 @@ input[type="date"] {
   text-align: right;
   font-size: var(--fs-small);
   color: var(--color-text-muted);
+}
+
+.sources__lock {
+  flex: none;
+  width: 28px;
 }
 
 .actions {

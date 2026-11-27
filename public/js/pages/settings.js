@@ -1,6 +1,6 @@
 // Настройки: список источников, выгрузка и загрузка резервной копии.
 import { store, save, replaceAll } from '../store.js';
-import { todayIso } from '../model.js';
+import { todayIso, REPEAT_SOURCE } from '../model.js';
 import { esc, toast, download } from '../ui.js';
 
 let root;
@@ -17,18 +17,14 @@ export function render(target) {
       <section class="panel columns__item">
         <h2 class="panel__title">Источники заказов</h2>
         <div class="sources">
-          ${store.data.sources.map((s, i) => `
-            <div class="line" data-index="${i}">
-              <input class="cell line__text" type="text" value="${esc(s)}" maxlength="100" data-source>
-              <span class="sources__usage">${usage(s) || ''}</span>
-              <button class="icon-button" type="button" data-action="delete-source" aria-label="Удалить источник">×</button>
-            </div>`).join('')}
+          ${store.data.sources.map((s, i) => sourceRow(s, i, usage(s))).join('')}
         </div>
         <form class="line line--new" data-form="source">
           <input class="field line__text" name="source" maxlength="100" placeholder="Новый источник" required>
           <button class="button button--small" type="submit">Добавить</button>
         </form>
-        <p class="panel__hint">Переименование меняет источник и в старых записях. Цифра справа: сколько проектов и откликов с ним.</p>
+        <p class="panel__hint">Переименование меняет источник и в старых записях. Цифра справа: сколько проектов и откликов с ним.
+          «${REPEAT_SOURCE}» не меняется: по нему отчёт отделяет повторных заказчиков от новых.</p>
       </section>
       <section class="panel columns__item">
         <h2 class="panel__title">Резервная копия</h2>
@@ -44,6 +40,20 @@ export function render(target) {
     </div>`;
   if (!bound) bind();
   bound = true;
+}
+
+// Отчёт узнаёт повторных заказчиков по имени этого источника, поэтому его нельзя ни переименовать, ни удалить.
+function sourceRow(source, index, count) {
+  const locked = source === REPEAT_SOURCE;
+  const control = locked
+    ? '<span class="sources__lock"></span>'
+    : '<button class="icon-button" type="button" data-action="delete-source" aria-label="Удалить источник">×</button>';
+  return `
+    <div class="line" data-index="${index}">
+      <input class="cell line__text" type="text" value="${esc(source)}" maxlength="100" data-source${locked ? ' readonly' : ''}>
+      <span class="sources__usage">${count || ''}</span>
+      ${control}
+    </div>`;
 }
 
 function renameSource(input) {
@@ -69,7 +79,7 @@ async function importFile(file) {
     toast('Файл не похож на копию планера', 'error');
     return;
   }
-  if (!confirm('Заменить все текущие данные содержимым файла? Сегодняшняя резервная копия останется в data/backups.')) return;
+  if (!confirm('Заменить все текущие данные содержимым файла? Перед заменой планер сохранит копию текущих данных в data/backups.')) return;
   try {
     await replaceAll({ sources: data.sources, projects: data.projects, responses: data.responses });
     toast('Данные загружены');
@@ -83,7 +93,11 @@ function bind() {
   root.addEventListener('change', (event) => {
     if (!active()) return;
     if (event.target.matches('[data-source]')) renameSource(event.target);
-    if (event.target.matches('[data-import]') && event.target.files[0]) importFile(event.target.files[0]);
+    if (event.target.matches('[data-import]') && event.target.files[0]) {
+      importFile(event.target.files[0]);
+      // Сбрасываем выбор, иначе повторная загрузка того же файла не вызовет change.
+      event.target.value = '';
+    }
   });
   root.addEventListener('click', (event) => {
     const button = active() && event.target.closest('[data-action]');
@@ -103,6 +117,8 @@ function bind() {
     if (!active()) return;
     event.preventDefault();
     const name = event.target.elements.source.value.trim();
+    // required пропускает строку из пробелов, а сервер пустой источник не примет и заблокирует все сохранения.
+    if (!name) return toast('Название не может быть пустым', 'error');
     if (store.data.sources.includes(name)) return toast('Такой источник уже есть', 'error');
     store.data.sources.push(name);
     save();
