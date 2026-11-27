@@ -22,7 +22,7 @@
 Нужен [Node.js](https://nodejs.org) 20 или новее.
 
 ```powershell
-git clone <адрес репозитория> planer
+git clone https://github.com/TorfinKissed1/planer.git
 cd planer
 npm start
 ```
