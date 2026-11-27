@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>white-dev · планер</title>
+  <meta name="viewport" content="width=1280">
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="stylesheet" href="/css/main.css">
+</head>
+<body class="page">
+  <header class="header">
+    <a class="header__brand" href="#/projects">
+      <img class="header__logo" src="/img/logo.png" width="36" height="36" alt="">
+      <span class="header__title">white-dev <span class="header__subtitle">планер</span></span>
+    </a>
+    <nav class="nav header__nav">
+      <a class="nav__link" href="#/projects" data-route="projects">Проекты</a>
+      <a class="nav__link" href="#/responses" data-route="responses">Отклики</a>
+      <a class="nav__link" href="#/stats" data-route="stats">Отчёты</a>
+      <a class="nav__link" href="#/settings" data-route="settings">Настройки</a>
+    </nav>
+    <span class="save-status header__status" data-save-status>Загружаю…</span>
+  </header>
+
+  <main class="main" id="app"></main>
+
+  <div class="toasts" data-toasts></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
