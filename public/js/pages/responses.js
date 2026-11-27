@@ -63,7 +63,7 @@ function projectCell(r) {
   if (project) {
     return `<a class="project-link" href="#/projects?open=${project.id}">${esc(project.name || 'без названия')}</a>`;
   }
-  if (r.result === 'lost') return '<span class="table__num--muted">—</span>';
+  if (r.result === 'lost') return '<span class="table__num--muted">–</span>';
   return '<button class="button button--small button--ghost" type="button" data-action="to-project">В проекты</button>';
 }
 
@@ -88,7 +88,7 @@ function refresh() {
     ['Откликов', String(r.responses), monthLabel(view.month)],
     ['Потрачено', money(r.spent), r.responses ? `в среднем ${money(Math.round(r.spent / r.responses))} за отклик` : 'пока ничего'],
     ['Взял в работу', String(r.won), `конверсия ${percent(r.conversion)}`],
-    ['Цена клиента', r.costPerClient === null ? '—' : money(r.costPerClient), 'потрачено на отклики / взятые заказы'],
+    ['Цена клиента', r.costPerClient === null ? '–' : money(r.costPerClient), 'потрачено на отклики / взятые заказы'],
   ];
   root.querySelector('[data-summary]').innerHTML = cards
     .map(([label, value, note]) => `

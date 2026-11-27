@@ -108,7 +108,7 @@ function rowHtml(p) {
       <td><select class="status status--${p.status}" data-field="status">${options(statusItems, p.status)}</select></td>
       <td class="table__num" data-cell="paid"></td>
       <td class="table__num" data-cell="debt"></td>
-      <td><input class="cell" type="text" value="${esc(p.note)}" maxlength="2000" placeholder="—" data-field="note"></td>
+      <td><input class="cell" type="text" value="${esc(p.note)}" maxlength="2000" placeholder="–" data-field="note"></td>
       <td><button class="icon-button" type="button" data-action="delete-project" aria-label="Удалить проект">×</button></td>
     </tr>`;
 }
@@ -184,7 +184,7 @@ function refresh() {
     row.querySelector('[data-cell="paid"]').textContent = number(paidTotal(p));
     const debt = projectDebt(p);
     const debtCell = row.querySelector('[data-cell="debt"]');
-    debtCell.textContent = debt ? number(debt) : '—';
+    debtCell.textContent = debt ? number(debt) : '–';
     debtCell.classList.toggle('table__num--debt', debt > 0);
   }
   for (const box of root.querySelectorAll('[data-breakdown]')) {

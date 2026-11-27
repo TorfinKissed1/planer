@@ -78,7 +78,7 @@ function kpis(r) {
     kpi('Новых заказчиков', String(r.newClients), `и ${r.repeatClients} ${plural(r.repeatClients, ['повторный', 'повторных', 'повторных'])}`),
     kpi('Продано', money(r.sold), `${r.projects} ${plural(r.projects, ['проект', 'проекта', 'проектов'])} с доработками`),
     kpi('Доработки', money(r.extrasSold), 'добавлено к проектам за месяц'),
-    kpi('Средний чек', r.avgCheck ? money(r.avgCheck) : '—', r.declined ? `отказов: ${r.declined}` : ''),
+    kpi('Средний чек', r.avgCheck ? money(r.avgCheck) : '–', r.declined ? `отказов: ${r.declined}` : ''),
     kpi('Конверсия откликов', percent(r.conversion), r.costPerClient === null ? 'взятых заказов нет' : `клиент обошёлся в ${money(r.costPerClient)}`),
   ];
 }
@@ -113,7 +113,7 @@ function monthProjectsTable() {
       <td>${esc(statusLabel(p.status))}</td>
       <td class="table__num">${number(projectTotal(p))}</td>
       <td class="table__num">${number(paidTotal(p))}</td>
-      <td class="table__num${projectDebt(p) ? ' table__num--debt' : ''}">${projectDebt(p) ? number(projectDebt(p)) : '—'}</td>
+      <td class="table__num${projectDebt(p) ? ' table__num--debt' : ''}">${projectDebt(p) ? number(projectDebt(p)) : '–'}</td>
     </tr>`).join('');
   return `
     <table class="table table--compact">
