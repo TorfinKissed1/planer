@@ -27,16 +27,18 @@ export const MONTH_NAMES = [
 
 export const emptyData = () => ({ rev: 0, sources: [...DEFAULT_SOURCES], projects: [], responses: [] });
 
-const sum = (list, pick) => list.reduce((acc, item) => acc + pick(item), 0);
+// Суммы с копейками складываются в двоичной дроби: без округления долг выходит 7e-12 вместо нуля.
+const cents = (n) => Math.round(n * 100) / 100;
+const sum = (list, pick) => cents(list.reduce((acc, item) => acc + pick(item), 0));
 
 export const extrasTotal = (project) => sum(project.extras, (e) => e.price);
-export const projectTotal = (project) => project.price + extrasTotal(project);
+export const projectTotal = (project) => cents(project.price + extrasTotal(project));
 export const paidTotal = (project) => sum(project.payments, (p) => p.amount);
 
 // По отказу долга нет: деньги, что успели прийти, остаются в «получено».
 export function projectDebt(project) {
   if (project.status === 'declined') return 0;
-  return Math.max(0, projectTotal(project) - paidTotal(project));
+  return Math.max(0, cents(projectTotal(project) - paidTotal(project)));
 }
 
 export const monthOf = (date) => date.slice(0, 7);
@@ -77,7 +79,8 @@ function sourceRow(source) {
 
 /**
  * Итоги месяца. Деньги считаются по дате оплаты, проекты по дате проекта,
- * доработки по своей дате, отклики по дате отклика.
+ * доработки по своей дате, отклики по дате отклика. «Продано» это цены проектов
+ * месяца плюс доработки с датой в этом месяце: прошлый месяц задним числом не растёт.
  */
 export function monthReport(data, month) {
   const inMonth = (item) => monthOf(item.date) === month;
@@ -91,16 +94,19 @@ export function monthReport(data, month) {
   let extrasSold = 0;
   for (const p of data.projects) {
     const paid = sum(p.payments.filter(inMonth), (x) => x.amount);
-    received += paid;
+    received = cents(received + paid);
     if (paid > 0) rowFor(p.source).received += paid;
-    extrasSold += sum(p.extras.filter(inMonth), (e) => e.price);
+    if (p.status === 'declined') continue;
+    const extras = sum(p.extras.filter(inMonth), (e) => e.price);
+    extrasSold = cents(extrasSold + extras);
+    if (extras > 0) rowFor(p.source).sold += extras;
   }
 
   const started = data.projects.filter((p) => inMonth(p) && p.status !== 'declined');
   for (const p of started) {
     const row = rowFor(p.source);
     row.projects += 1;
-    row.sold += projectTotal(p);
+    row.sold += p.price;
   }
 
   const responses = data.responses.filter(inMonth);
@@ -113,21 +119,23 @@ export function monthReport(data, month) {
 
   const spent = sum(responses, (r) => r.cost);
   const won = responses.filter((r) => r.result === 'won').length;
-  const sold = sum(started, projectTotal);
+  const sold = cents(sum(started, (p) => p.price) + extrasSold);
   const repeatClients = started.filter((p) => p.source === REPEAT_SOURCE).length;
+  bySource.forEach((row) => Object.assign(row, { sold: cents(row.sold), received: cents(row.received), spent: cents(row.spent) }));
 
   return {
     month,
     received,
     spent,
-    net: received - spent,
+    net: cents(received - spent),
     projects: started.length,
     newClients: started.length - repeatClients,
     repeatClients,
     declined: data.projects.filter((p) => inMonth(p) && p.status === 'declined').length,
     sold,
     extrasSold,
-    avgCheck: started.length ? Math.round(sold / started.length) : 0,
+    // Чек это полная цена проекта вместе со всеми доработками, когда бы их ни добавили.
+    avgCheck: started.length ? Math.round(sum(started, projectTotal) / started.length) : 0,
     responses: responses.length,
     won,
     conversion: responses.length ? won / responses.length : 0,

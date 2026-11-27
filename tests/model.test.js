@@ -40,8 +40,12 @@ test('отчёт месяца: деньги по дате оплаты, откл
         extras: [{ id: 'e1', title: 'Квиз', price: 3000, date: '2026-11-20' }],
       }),
       project({ id: 'b', source: 'Повторный клиент', price: 7000, status: 'closed', payments: [{ id: 'x3', amount: 7000, date: '2026-11-15', note: '' }] }),
-      project({ id: 'c', price: 50000, status: 'declined' }),
-      project({ id: 'd', date: '2026-10-30', price: 10000, payments: [{ id: 'x4', amount: 4000, date: '2026-11-01', note: '' }] }),
+      project({ id: 'c', price: 50000, status: 'declined', extras: [{ id: 'e9', title: 'Не случилось', price: 9999, date: '2026-11-06' }] }),
+      project({
+        id: 'd', date: '2026-10-30', price: 10000,
+        payments: [{ id: 'x4', amount: 4000, date: '2026-11-01', note: '' }],
+        extras: [{ id: 'e2', title: 'Доработка в ноябре', price: 2000, date: '2026-11-05' }],
+      }),
     ],
     responses: [
       { id: 'r1', date: '2026-11-03', source: 'Профи.ру', title: 'Лендинг', cost: 500, result: 'won', projectId: 'a' },
@@ -58,16 +62,32 @@ test('отчёт месяца: деньги по дате оплаты, откл
   assert.equal(r.newClients, 1);
   assert.equal(r.repeatClients, 1);
   assert.equal(r.declined, 1);
-  assert.equal(r.sold, 20500 + 7000);
-  assert.equal(r.extrasSold, 3000);
+  assert.equal(r.sold, 29500, 'цены ноябрьских проектов 24 500 и доработки ноября 5 000, без отказа');
+  assert.equal(r.extrasSold, 5000);
+  assert.equal(r.avgCheck, 13750, 'чек: полная цена проекта с доработками');
   assert.equal(r.responses, 3);
   assert.equal(r.won, 1);
   assert.equal(r.costPerClient, 1500);
   const profi = r.bySource.find((s) => s.source === 'Профи.ру');
   assert.deepEqual(
-    { projects: profi.projects, responses: profi.responses, spent: profi.spent, received: profi.received },
-    { projects: 1, responses: 2, spent: 1200, received: 12000 },
+    { projects: profi.projects, sold: profi.sold, responses: profi.responses, spent: profi.spent, received: profi.received },
+    { projects: 1, sold: 22500, responses: 2, spent: 1200, received: 12000 },
   );
+  assert.equal(monthReport(data, '2026-10').sold, 10000, 'ноябрьская доработка не растит октябрь задним числом');
+});
+
+test('копейки не оставляют долг в доли копейки', () => {
+  const p = project({
+    price: 35862.91,
+    extras: [{ id: 'e1', title: 'Квиз', price: 2978.51, date: '2026-11-12' }],
+    payments: [
+      { id: 'x1', amount: 32686.7, date: '2026-11-10', note: '' },
+      { id: 'x2', amount: 6154.72, date: '2026-11-11', note: '' },
+    ],
+  });
+  assert.equal(projectTotal(p), 38841.42);
+  assert.equal(projectDebt(p), 0);
+  assert.equal(debtors({ ...emptyData(), projects: [p] }).length, 0);
 });
 
 test('пустой месяц не делит на ноль', () => {
@@ -80,9 +100,10 @@ test('пустой месяц не делит на ноль', () => {
 test('должники отсортированы по сумме долга, месяцы свежие сверху', () => {
   const data = {
     ...emptyData(),
-    projects: [project({ id: 'a', price: 1000 }), project({ id: 'b', price: 5000, date: '2025-03-01' })],
+    projects: [project({ id: 'a', price: 1000, date: '2025-03-01' }), project({ id: 'b', price: 5000, date: '2026-05-01' })],
   };
   assert.deepEqual(debtors(data).map((d) => d.project.id), ['b', 'a']);
+  // Проекты лежат от старого к новому: без сортировки порядок месяцев был бы неверным.
   const months = monthsWithData(data);
-  assert.ok(months.indexOf('2026-11') < months.indexOf('2025-03'));
+  assert.deepEqual(months.filter((m) => m === '2026-05' || m === '2025-03'), ['2026-05', '2025-03']);
 });
