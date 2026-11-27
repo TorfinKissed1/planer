@@ -129,7 +129,7 @@ export function createPlannerServer({ dataFile, port }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const port = Number(process.env.PORT) || 4321;
+  const port = Number(process.env.PORT) || 4747;
   const dataFile = path.resolve(ROOT, process.env.PLANNER_DATA || 'data/planner.json');
   let server;
   try {
