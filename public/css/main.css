@@ -642,8 +642,12 @@ input[type="date"] {
   width: 112px;
 }
 
+.projects__col-total {
+  width: 158px;
+}
+
 .projects__col-status {
-  width: 230px;
+  width: 196px;
 }
 
 .projects__status {
@@ -655,6 +659,9 @@ input[type="date"] {
 .projects__status .status {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 0 24px 0 11px;
+  background-position: right 9px center;
+  letter-spacing: 0.03em;
 }
 
 .pay-button {

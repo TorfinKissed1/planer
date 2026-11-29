@@ -49,13 +49,14 @@ export function render(target, params = {}) {
         <colgroup>
           <col class="projects__col-toggle"><col class="projects__col-date"><col class="projects__col-name">
           <col class="projects__col-source"><col class="projects__col-money"><col class="projects__col-money">
-          <col class="projects__col-money"><col class="projects__col-status"><col class="projects__col-money">
+          <col class="projects__col-total"><col class="projects__col-status"><col class="projects__col-money">
           <col class="projects__col-money"><col class="projects__col-note"><col class="projects__col-toggle">
         </colgroup>
         <thead>
           <tr>
             <th></th><th>Дата</th><th>Проект</th><th>Источник</th>
-            <th class="table__num">Цена</th><th class="table__num">Доработки</th><th class="table__num">Итого</th>
+            <th class="table__num">Цена</th><th class="table__num">Доработки</th>
+            <th class="table__num" title="Цена проекта и все доработки">Общая стоимость</th>
             <th>Статус</th><th class="table__num">Получено</th><th class="table__num">Долг</th><th>Заметка</th><th></th>
           </tr>
         </thead>
@@ -332,7 +333,7 @@ function openPay(p) {
   dialog.innerHTML = `
     <form class="pay__form" data-form="pay" novalidate>
       <h2 class="pay__title">Оплата · ${esc(p.name || 'без названия')}</h2>
-      <p class="pay__totals">Итого ${money(projectTotal(p))} · получено ${money(paidTotal(p))} ·
+      <p class="pay__totals">Общая стоимость ${money(projectTotal(p))} · получено ${money(paidTotal(p))} ·
         <span class="pay__debt">долг ${money(debt)}</span></p>
       <div class="pay__list">${paid}</div>
       <div class="pay__fields">
