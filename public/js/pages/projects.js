@@ -5,7 +5,7 @@ import {
   monthReport, monthsWithData, monthLabel, monthOf, todayIso, debtors,
 } from '../model.js';
 import {
-  esc, money, number, parseMoney, applyInput, DATE_LIMITS, options, sourceOptions, plural, toast,
+  esc, money, number, formatDate, parseMoney, isIsoDate, applyInput, DATE_LIMITS, options, sourceOptions, plural, toast,
 } from '../ui.js';
 
 const COLUMNS = 12;
@@ -62,9 +62,15 @@ export function render(target, params = {}) {
         <tbody data-rows></tbody>
         <tfoot data-foot></tfoot>
       </table>
-    </div>`;
+    </div>
+    <dialog class="pay" data-pay></dialog>`;
 
   root.dataset.page = 'projects';
+  // Esc закрывает dialog мгновенно; перехватываем, чтобы окно уходило той же анимацией, что и по «Отмене».
+  root.querySelector('[data-pay]').addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closePay();
+  });
   renderRows();
   if (!bound) bind();
   bound = true;
@@ -109,7 +115,13 @@ function rowHtml(p) {
       <td class="table__num table__num--muted"><button class="link-button" type="button" data-action="toggle"
         data-cell="extras"></button></td>
       <td class="table__num table__num--strong" data-cell="total"></td>
-      <td><select class="status status--${p.status}" data-field="status">${options(statusItems, p.status)}</select></td>
+      <td>
+        <div class="projects__status">
+          <select class="status status--${p.status}" data-field="status">${options(statusItems, p.status)}</select>
+          <button class="pay-button" type="button" data-action="pay-open" title="Внести оплату"
+            aria-label="Внести оплату">+ ₽</button>
+        </div>
+      </td>
       <td class="table__num" data-cell="paid"></td>
       <td class="table__num" data-cell="debt"></td>
       <td><input class="cell" type="text" value="${esc(p.note)}" maxlength="2000" placeholder="–" data-field="note"></td>
@@ -192,6 +204,7 @@ function refresh() {
     const debtCell = row.querySelector('[data-cell="debt"]');
     debtCell.textContent = debt ? number(debt) : '–';
     debtCell.classList.toggle('table__num--debt', debt > 0);
+    row.querySelector('.pay-button').classList.toggle('pay-button--settled', debt <= 0);
   }
   for (const box of root.querySelectorAll('[data-breakdown]')) {
     box.innerHTML = breakdownHtml(findProject(box.closest('[data-details]').dataset.details));
@@ -277,15 +290,21 @@ function toggle(p) {
   panel.addEventListener('animationend', close, { once: true });
 }
 
+/** Сумма из поля формы. Пустое поле, буквы и запрещённый ноль подсвечивают поле и дают null. */
+function readSum(input, message, { allowZero }) {
+  const sum = parseMoney(input.value);
+  if (input.value.trim() && sum !== null && (allowZero || sum > 0)) return sum;
+  input.classList.add('field--error');
+  input.focus();
+  toast(message, 'error');
+  return null;
+}
+
 function addLine(p, kind, form) {
-  const sumInput = form.elements.sum;
-  const sum = parseMoney(sumInput.value);
-  if (!sumInput.value.trim() || sum === null || (kind === 'payment' && sum === 0)) {
-    sumInput.classList.add('field--error');
-    sumInput.focus();
-    toast(kind === 'extra' ? 'Укажите цену доработки цифрами' : 'Укажите сумму оплаты цифрами', 'error');
-    return;
-  }
+  const sum = kind === 'extra'
+    ? readSum(form.elements.sum, 'Укажите цену доработки цифрами', { allowZero: true })
+    : readSum(form.elements.sum, 'Укажите сумму оплаты цифрами', { allowZero: false });
+  if (sum === null) return;
   const fields = new FormData(form);
   const item = kind === 'extra'
     ? { id: uid(), title: fields.get('title').trim(), price: sum, date: todayIso() }
@@ -295,6 +314,74 @@ function addLine(p, kind, form) {
   renderRows();
   // Оплата могла вывести проект из фильтра «С долгом», тогда формы на экране уже нет.
   root.querySelector(`[data-details="${p.id}"] [data-form="${kind}"] input`)?.focus();
+}
+
+// Окно оплаты из строки: записать аванс можно, не раскрывая проект, и сразу видно, что уже внесено.
+function openPay(p) {
+  const dialog = root.querySelector('[data-pay]');
+  const debt = projectDebt(p);
+  const paid = p.payments.length
+    ? p.payments.map((x) => `
+        <div class="pay__row">
+          <span class="pay__date">${formatDate(x.date)}</span>
+          <span class="pay__note">${esc(x.note || '–')}</span>
+          <span class="pay__amount">${money(x.amount)}</span>
+        </div>`).join('')
+    : '<p class="pay__empty">Оплат пока нет</p>';
+  dialog.dataset.pay = p.id;
+  dialog.innerHTML = `
+    <form class="pay__form" data-form="pay" novalidate>
+      <h2 class="pay__title">Оплата · ${esc(p.name || 'без названия')}</h2>
+      <p class="pay__totals">Итого ${money(projectTotal(p))} · получено ${money(paidTotal(p))} ·
+        <span class="pay__debt">долг ${money(debt)}</span></p>
+      <div class="pay__list">${paid}</div>
+      <div class="pay__fields">
+        <input class="field pay__sum" name="sum" inputmode="decimal" placeholder="Сумма" autocomplete="off">
+        <input class="field pay__day" name="date" type="date" value="${todayIso()}" ${DATE_LIMITS}>
+      </div>
+      <input class="field" name="note" maxlength="300" placeholder="Комментарий: аванс, остаток" autocomplete="off">
+      <div class="pay__actions">
+        ${debt > 0 ? '<button class="button button--ghost pay__rest" type="button" data-action="pay-rest">Весь остаток</button>' : ''}
+        <button class="button button--ghost" type="button" data-action="pay-cancel">Отмена</button>
+        <button class="button button--primary" type="submit">Внести</button>
+      </div>
+    </form>`;
+  dialog.showModal();
+  dialog.querySelector('[name="sum"]').focus();
+}
+
+function closePay() {
+  const dialog = root.querySelector('[data-pay]');
+  if (!dialog.open || dialog.classList.contains('pay--closing')) return;
+  if (reduceMotion.matches) return dialog.close();
+  dialog.classList.add('pay--closing');
+  dialog.addEventListener('animationend', () => {
+    dialog.classList.remove('pay--closing');
+    dialog.close();
+  }, { once: true });
+}
+
+function submitPay(form) {
+  const p = findProject(form.closest('[data-pay]').dataset.pay);
+  // Пока окно было открыто, данные могли перезагрузиться из другой вкладки вместе с удалением проекта.
+  if (!p) return closePay();
+  const sum = readSum(form.elements.sum, 'Укажите сумму оплаты цифрами', { allowZero: false });
+  if (sum === null) return;
+  const date = form.elements.date;
+  if (!isIsoDate(date.value)) {
+    date.classList.add('field--error');
+    date.focus();
+    toast('Укажите дату оплаты', 'error');
+    return;
+  }
+  p.payments.push({ id: uid(), amount: sum, date: date.value, note: form.elements.note.value.trim() });
+  // Первые деньги по заказу это аванс, а закрытие и правки человек ставит сам.
+  if (p.status === 'order') p.status = 'prepaid';
+  save();
+  closePay();
+  renderRows();
+  const debt = projectDebt(p);
+  toast(`Внесено ${money(sum)}. ${debt > 0 ? `Осталось ${money(debt)}` : 'Долга нет'}`);
 }
 
 function updateField(input, final = false) {
@@ -320,14 +407,17 @@ function updateLine(input, final = false) {
 function onAction(button) {
   const action = button.dataset.action;
   if (action === 'add-project') return addProject();
-  const owner = button.closest('[data-id], [data-details]');
-  const p = findProject(owner.dataset.id || owner.dataset.details);
+  if (action === 'pay-cancel') return closePay();
+  const owner = button.closest('[data-id], [data-details], [data-pay]');
+  const p = findProject(owner.dataset.id || owner.dataset.details || owner.dataset.pay);
+  if (action === 'pay-open') return openPay(p);
   if (action === 'toggle') return toggle(p);
   if (action === 'delete-project') return deleteProject(p);
   if (action === 'pay-rest') {
-    const form = button.closest('form');
-    form.elements.sum.value = projectDebt(p) || '';
-    form.elements.sum.focus();
+    const input = button.closest('form').elements.sum;
+    input.value = projectDebt(p) || '';
+    input.classList.remove('field--error');
+    input.focus();
     return;
   }
   if (action === 'delete-extra' || action === 'delete-payment') {
@@ -344,8 +434,11 @@ function onAction(button) {
 function bind() {
   const isProjects = () => root.dataset.page === 'projects';
   root.addEventListener('click', (event) => {
+    if (!isProjects()) return;
+    // Нажатие на затемнение вокруг окна приходит на сам dialog: у формы внутри свои отступы.
+    if (event.target.matches('[data-pay]')) return closePay();
     const button = event.target.closest('[data-action]');
-    if (isProjects() && button) onAction(button);
+    if (button) onAction(button);
   });
   root.addEventListener('input', (event) => {
     const t = event.target;
@@ -372,6 +465,7 @@ function bind() {
     if (!isProjects()) return;
     event.preventDefault();
     const form = event.target;
+    if (form.dataset.form === 'pay') return submitPay(form);
     const p = findProject(form.closest('[data-details]').dataset.details);
     addLine(p, form.dataset.form, form);
   });
